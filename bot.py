@@ -1,0 +1,2 @@
+pyTelegramBotAPL
+requests
