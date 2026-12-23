@@ -1,6 +1,7 @@
 import hmac
 import io
 import os
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import matplotlib
@@ -28,6 +29,12 @@ MENU_OPTIONS = {"عملات 4H", "عملات 8H", "حساب 4H", "حساب 8H"}
 
 def check_expire():
     return datetime.now(timezone.utc).date() <= EXPIRE_DATE
+
+
+def stop_after_expiry():
+    while check_expire():
+        threading.Event().wait(60)
+    bot.stop_polling()
 
 
 def get_json(path, params=None):
@@ -312,5 +319,10 @@ def do_calc(message, funding_hours):
 
 
 if __name__ == "__main__":
+    if not check_expire():
+        print("EXPIRED - Contact @GA73D")
+        raise SystemExit(0)
+
     print("Bot is running...")
+    threading.Thread(target=stop_after_expiry, daemon=True).start()
     bot.infinity_polling(skip_pending=True)
