@@ -1,151 +1,316 @@
+import hmac
+import io
+import os
+from datetime import date, datetime, timedelta, timezone
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import requests
 import telebot
 from telebot import types
-import requests
-import datetime
 
-TOKEN = ""
-bot = http://telebot.TeleBot(TOKEN)
-BINANCE = "https://fapi.binance.com"
 
-TOP_COINS = ["GTC","BTC","ETH","SOL","DOGE","XRP","PEPE","SUI","LINK","ADA","AVAX","NEAR"]
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+PASSWORD = os.getenv("TRADER_PASSWORD")
+EXPIRE_DATE = date(2027, 2, 1)
+BASE = "https://fapi.binance.com"
+TIMEOUT = 10
 
-def calc_coin(symbol):
-    symbol = http://symbol.upper().strip()
-    if not http://symbol.endswith("USDT"):
-        symbol = symbol + "USDT"
-    try:
-        info = http://requests.get(f"{BINANCE}/fapi/v1/fundingInfo", timeout=10).json()
-        found = next((x for x in info if x['symbol'] == symbol), None)
-        if not found:
-            return f"❌ {symbol} مو موجود"
-        if int(found['fundingIntervalHours']) != 4:
-            return f"❌ {symbol} تمويله {found['fundingIntervalHours']}H مش 4H"
-        klines = http://requests.get(f"{BINANCE}/fapi/v1/klines?symbol={symbol}&interval=2h&limit=2", timeout=10).json()
-        candle = klines[0]
-        o = float(candle[1]); h = float(candle[2]); l = float(candle[3]); c = float(candle[4])
-        prem = http://requests.get(f"{BINANCE}/fapi/v1/premiumIndex?symbol={symbol}", timeout=10).json()
-        funding = float(prem['lastFundingRate']) _ 100
-        if c >= o:
-            rng = c - l
-            target = o + rng
-            net = target _ (1 - funding/100)
-            typ = "UP 🟢 LONG"
-        else:
-            rng = h - c
-            target = o - rng
-            net = target _ (1 + funding/100)
-            typ = "DOWN 🔴 SHORT"
-        now = http://datetime.datetime.utcnow()
-        hours = [0,4,8,12,16,20]
-        nxt = None
-        for hh in hours:
-            d = http://now.replace(hour=hh, minute=0, second=0, microsecond=0)
-            if d > now:
-                nxt = d; break
-        if not nxt:
-            nxt = (now + http://datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        diff = nxt - now
-        left = f"{diff.seconds//3600}h {(diff.seconds%3600)//60}m"
-        return (
-            f"📊 {symbol}\n"
-            f"{typ}\n\n"
-            f"Entry (Open): `{o:.4f}`\n"
-            f"Funding: `{funding:.4f}%`\n"
-            f"🎯 Target: `{net:.4f}`\n\n"
-            f"⏰ Next Funding: {nxt.strftime('%H:00 UTC')} | باقي {left}"
-        )
-    except:
-        return "❌ خطأ، حاول مرة ثانية"
+if not BOT_TOKEN or not PASSWORD:
+    raise RuntimeError("Set the BOT_TOKEN and TRADER_PASSWORD environment variables.")
 
-def main_keyboard():
-    markup = http://types.InlineKeyboardMarkup(row_width=3)
-    btns = [types.InlineKeyboardButton(c, callback_data=f"coin_{c}") for c in TOP_COINS]
-    http://markup.add(_btns)
-    http://markup.add(
-        http://types.InlineKeyboardButton("📋 كل عملات 4H", callback_data="all_0"),
-        http://types.InlineKeyboardButton("⏰ وقت الفندينج", callback_data="funding")
+bot = telebot.TeleBot(BOT_TOKEN)
+allowed_users = set()
+
+MENU_OPTIONS = {"عملات 4H", "عملات 8H", "حساب 4H", "حساب 8H"}
+
+
+def check_expire():
+    return datetime.now(timezone.utc).date() <= EXPIRE_DATE
+
+
+def get_json(path, params=None):
+    response = requests.get(f"{BASE}{path}", params=params, timeout=TIMEOUT)
+    response.raise_for_status()
+    return response.json()
+
+
+def get_funding_info():
+    return get_json("/fapi/v1/fundingInfo")
+
+
+def get_premium(symbol):
+    return get_json("/fapi/v1/premiumIndex", {"symbol": symbol})
+
+
+def get_klines(symbol, interval, limit=40):
+    return get_json(
+        "/fapi/v1/klines",
+        {"symbol": symbol, "interval": interval, "limit": limit},
     )
+
+
+def plot_candles(symbol, interval, entry, target, typ):
+    data = get_klines(symbol, interval, 30)
+    fig, ax = plt.subplots(figsize=(10, 5))
+
+    try:
+        fig.patch.set_facecolor("#0a0a0a")
+        ax.set_facecolor("#111111")
+
+        for i, candle in enumerate(data):
+            open_price = float(candle[1])
+            high = float(candle[2])
+            low = float(candle[3])
+            close = float(candle[4])
+            color = "#00ff88" if close >= open_price else "#ff3b3b"
+
+            ax.plot([i, i], [low, high], color=color, linewidth=1)
+            body_height = abs(close - open_price) or 0.0001
+            ax.add_patch(
+                plt.Rectangle(
+                    (i - 0.35, min(open_price, close)),
+                    0.7,
+                    body_height,
+                    color=color,
+                )
+            )
+
+        ax.axhline(
+            entry, color="#f0b90b", linestyle="--", linewidth=1.5,
+            label=f"Entry {entry:.4f}",
+        )
+        target_color = "#00ff88" if typ == "UP" else "#ff3b3b"
+        ax.axhline(
+            target, color=target_color, linewidth=1.5,
+            label=f"Target {target:.4f} {typ}",
+        )
+        ax.set_title(
+            f"{symbol} - {interval} - {typ}",
+            color="white",
+            fontsize=14,
+            fontweight="bold",
+        )
+        ax.tick_params(colors="white")
+        ax.grid(True, color="#333333", alpha=0.5)
+        ax.legend(facecolor="#222222", labelcolor="white")
+        fig.tight_layout()
+
+        image = io.BytesIO()
+        fig.savefig(image, format="png", facecolor="#0a0a0a")
+        image.seek(0)
+        return image
+    finally:
+        plt.close(fig)
+
+
+def main_menu():
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.row("عملات 4H", "عملات 8H")
+    markup.row("حساب 4H", "حساب 8H")
     return markup
 
-def all_keyboard(page=0):
-    try:
-        r = http://requests.get(f"{BINANCE}/fapi/v1/fundingInfo", timeout=10).json()
-        coins = [x['symbol'].replace("USDT","") for x in r if int(x['fundingIntervalHours']) == 4]
-    except:
-        return None, []
-    per_page = 18
-    start = page _ per_page
-    end = start + per_page
-    chunk = coins[start:end]
-    markup = http://types.InlineKeyboardMarkup(row_width=3)
-    btns = [types.InlineKeyboardButton(c, callback_data=f"coin_{c}") for c in chunk]
-    http://markup.add(_btns)
-    nav = []
-    if page > 0:
-        http://nav.append(types.InlineKeyboardButton("⬅️ السابق", callback_data=f"all_{page-1}"))
-    if end < len(coins):
-        http://nav.append(types.InlineKeyboardButton("التالي ➡️", callback_data=f"all_{page+1}"))
-    if nav:
-        http://markup.add(*nav)
-    http://markup.add(types.InlineKeyboardButton("🏠 رجوع للقائمة", callback_data="home"))
-    return markup, coins
 
-@bot.message_handler(commands=['start','help'])
-def start(m):
-    http://bot.send_message(m.chat.id,
-        "🔥 JWD_DARK-TRADER4H\n\nاضغط على اي عملة 👇",
-        reply_markup=main_keyboard()
+def next_funding(hours_list):
+    now_utc = datetime.now(timezone.utc)
+    for hour in hours_list:
+        candidate = now_utc.replace(
+            hour=hour, minute=0, second=0, microsecond=0
+        )
+        if candidate > now_utc:
+            return candidate
+
+    return (now_utc + timedelta(days=1)).replace(
+        hour=hours_list[0], minute=0, second=0, microsecond=0
     )
 
-@bot.callback_query_handler(func=lambda c: True)
-def callback(c):
-    data = http://c.data
-    if data == "home":
-        http://bot.edit_message_text("🔥 JWD_DARK-TRADER4H\n\nاضغط على اي عملة 👇",
-            http://c.message.chat.id, http://c.message.message_id, reply_markup=main_keyboard())
-        http://bot.answer_callback_query(c.id)
+
+def send_coin_list(chat_id, funding_hours, hours_list):
+    info = get_funding_info()
+    coins = sorted(
+        item["symbol"].replace("USDT", "")
+        for item in info
+        if int(item["fundingIntervalHours"]) == funding_hours
+    )
+    nxt = next_funding(hours_list)
+
+    bot.send_message(
+        chat_id,
+        f"عملات {funding_hours}H: {len(coins)}\n"
+        f"Next Funding UTC: {nxt.strftime('%H:%M')}",
+    )
+
+    # Keep each message below Telegram's message-length limit.
+    chunk = ""
+    for coin in coins:
+        addition = f", {coin}" if chunk else coin
+        if len(chunk) + len(addition) > 3500:
+            bot.send_message(chat_id, chunk)
+            chunk = coin
+        else:
+            chunk += addition
+
+    if chunk:
+        bot.send_message(chat_id, chunk)
+
+
+@bot.message_handler(commands=["start"])
+def start(message):
+    if not check_expire():
+        bot.send_message(message.chat.id, "EXPIRED - Contact @GA73D")
         return
-    if data == "funding":
-        now = http://datetime.datetime.utcnow()
-        hours = [0,4,8,12,16,20]
-        nxt = None
-        for hh in hours:
-            d = http://now.replace(hour=hh, minute=0, second=0, microsecond=0)
-            if d > now:
-                nxt = d; break
-        if not nxt:
-            nxt = (now + http://datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        diff = nxt - now
-        http://bot.answer_callback_query(c.id, f"Next Funding: {nxt.strftime('%H:00 UTC')}")
-        http://bot.send_message(c.message.chat.id, f"⏰ Next Funding 4H: {nxt.strftime('%H:00 UTC')}\nباقي: {diff.seconds//3600}h {(diff.seconds%3600)//60}m")
-        return
-    if http://data.startswith("all_"):
-        page = int(data.split("_")[1])
-        markup, coins = all_keyboard(page)
-        http://bot.edit_message_text(f"📋 كل عملات 4H - صفحة {page+1} - العدد {len(coins)}\nاضغط على العملة:",
-            http://c.message.chat.id, http://c.message.message_id, reply_markup=markup)
-        http://bot.answer_callback_query(c.id)
-        return
-    if http://data.startswith("coin_"):
-        coin = http://data.split("_")[1]
-        http://bot.answer_callback_query(c.id, f"جاري حساب {coin}...")
-        result = calc_coin(coin)
-        markup = http://types.InlineKeyboardMarkup()
-        http://markup.add(
-            http://types.InlineKeyboardButton("🔄 تحديث", callback_data=f"coin_{coin}"),
-            http://types.InlineKeyboardButton("🏠 القائمة", callback_data="home")
+
+    if message.chat.id in allowed_users:
+        bot.send_message(
+            message.chat.id,
+            "اهلا فيك مرة ثانية، اختر من القائمة",
+            reply_markup=main_menu(),
         )
-        http://bot.send_message(c.message.chat.id, result, parse_mode="Markdown", reply_markup=markup)
+    else:
+        bot.send_message(
+            message.chat.id,
+            "اهلا فيك في JWD_DARK-TRADER4H\n\nارسل كلمة السر للدخول:",
+        )
+
+
+@bot.message_handler(
+    content_types=["text"],
+    func=lambda message: (
+        bool(message.text)
+        and message.chat.id not in allowed_users
+        and message.text.strip() not in MENU_OPTIONS
+        and not message.text.startswith("/")
+    ),
+)
+def check_password(message):
+    if not check_expire():
+        bot.send_message(message.chat.id, "EXPIRED - Contact @GA73D")
         return
 
-@bot.message_handler(func=lambda m: True)
-def any_text(m):
-    txt = http://m.text.strip().upper()
-    if http://txt.isalpha() and len(txt) <= 10:
-        http://bot.send_message(m.chat.id, calc_coin(txt), parse_mode="Markdown")
+    supplied = message.text.strip().upper()
+    if hmac.compare_digest(supplied, PASSWORD.upper()):
+        allowed_users.add(message.chat.id)
+        bot.send_message(
+            message.chat.id,
+            "تم الدخول بنجاح ✅\nاختر من القائمة",
+            reply_markup=main_menu(),
+        )
     else:
-        http://bot.send_message(m.chat.id, "اضغط على زر او ارسل اسم العملة مثال: GTC", reply_markup=main_keyboard())
+        bot.send_message(
+            message.chat.id,
+            "كلمة السر غلط ❌\n\nللاشتراك تواصل مع @GA73D",
+        )
 
-print("Bot Running...")
-http://bot.infinity_polling()
+
+@bot.message_handler(
+    content_types=["text"],
+    func=lambda message: message.chat.id in allowed_users,
+)
+def handle_menu(message):
+    text = message.text.strip()
+
+    if text == "عملات 4H":
+        send_coin_list(message.chat.id, 4, [0, 4, 8, 12, 16, 20])
+    elif text == "عملات 8H":
+        send_coin_list(message.chat.id, 8, [0, 8, 16])
+    elif text in ("حساب 4H", "حساب 8H"):
+        funding_hours = 4 if text == "حساب 4H" else 8
+        prompt = bot.send_message(
+            message.chat.id, "اكتب اسم العملة مثال: GTC"
+        )
+        bot.register_next_step_handler(
+            prompt, lambda next_message: do_calc(next_message, funding_hours)
+        )
+    else:
+        bot.send_message(
+            message.chat.id, "اختر من الازرار", reply_markup=main_menu()
+        )
+
+
+def do_calc(message, funding_hours):
+    if message.chat.id not in allowed_users:
+        bot.send_message(message.chat.id, "ارسل كلمة السر اولا")
+        return
+    if not check_expire():
+        bot.send_message(message.chat.id, "EXPIRED - Contact @GA73D")
+        return
+    if not message.text:
+        bot.send_message(message.chat.id, "اكتب اسم العملة كنص")
+        return
+
+    symbol = message.text.strip().upper()
+    if "龙虾" in symbol:
+        symbol = "LOBSTER"
+    if not symbol.endswith("USDT"):
+        symbol += "USDT"
+
+    try:
+        info = get_funding_info()
+        found = next((item for item in info if item["symbol"] == symbol), None)
+        if not found:
+            bot.send_message(message.chat.id, "Coin not found")
+            return
+
+        real_hours = int(found["fundingIntervalHours"])
+        if real_hours != funding_hours:
+            bot.send_message(
+                message.chat.id,
+                f"هذه العملة تمويلها {real_hours}H مش {funding_hours}H",
+            )
+            return
+
+        interval = "2h" if funding_hours == 4 else "4h"
+        candles = get_klines(symbol, interval, 2)
+        if not candles:
+            bot.send_message(message.chat.id, "Not enough candle data")
+            return
+
+        candle = candles[0]
+        open_price = float(candle[1])
+        high = float(candle[2])
+        low = float(candle[3])
+        close = float(candle[4])
+
+        premium = get_premium(symbol)
+        funding = float(premium["lastFundingRate"]) * 100
+
+        if close >= open_price:
+            price_range = close - low
+            target = open_price + price_range
+            net = target * (1 - funding / 100)
+            typ = "UP"
+        else:
+            price_range = high - close
+            target = open_price - price_range
+            net = target * (1 + funding / 100)
+            typ = "DOWN"
+
+        text = (
+            f"{symbol} - {funding_hours}H - {typ}\n"
+            f"Entry: {open_price:.4f}\n"
+            f"Funding: {funding:.4f}%\n"
+            f"Target: {net:.4f}\n"
+            f"شمعة الحساب: {interval}"
+        )
+        bot.send_message(message.chat.id, text)
+
+        image = plot_candles(symbol, interval, open_price, net, typ)
+        bot.send_photo(
+            message.chat.id,
+            image,
+            caption=f"{symbol} شموع {interval} - {typ}",
+        )
+    except (
+        requests.RequestException,
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+    ) as error:
+        bot.send_message(message.chat.id, f"تعذر إكمال العملية: {error}")
+
+
+if __name__ == "__main__":
+    print("Bot is running...")
+    bot.infinity_polling(skip_pending=True)
