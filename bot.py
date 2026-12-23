@@ -4,7 +4,7 @@ from telebot import types
 import requests
 import datetime
 
-TOKEN = "9275444764:AAHyNCdljt_WDmvlo_F1IGrMWpsf3M_NnoI"
+TOKEN = ""
 bot = http://telebot.TeleBot(TOKEN)
 BINANCE = "https://fapi.binance.com"
 
