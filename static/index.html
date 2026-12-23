@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JWD_DARK-TRADER</title>
+<style>
+body{background:#0a0a0a;color:#fff;font-family:Arial,sans-serif;text-align:center;padding:20px}
+.box{background:#111;border:1px solid #333;border-radius:15px;padding:20px;max-width:480px;margin:auto}
+input{width:90%;padding:12px;margin:10px 0;border-radius:10px;border:none;background:#222;color:#fff;text-align:center;font-size:16px;box-sizing:border-box}
+button{width:95%;padding:12px;background:#f0b90b;border:none;border-radius:10px;font-weight:bold;font-size:16px;cursor:pointer}
+.result{background:#1a1a1a;border-radius:10px;padding:20px;margin-top:15px}
+.big{font-size:24px;font-weight:bold;color:#f0b90b}
+.up{color:#00ff88;font-size:22px;font-weight:bold}
+.down{color:#ff3b3b;font-size:22px;font-weight:bold}
+a{color:#f0b90b;font-weight:bold;text-decoration:none;font-size:18px}
+.wrong{color:#ff3b3b;font-weight:bold;margin-top:15px;display:none}
+.funding-box{background:#1a1a1a;border:1px solid #333;border-radius:10px;padding:12px;margin-top:15px;font-size:14px}
+.funding-box b{color:#f0b90b}
+.entry{font-size:16px;color:#fff;margin:8px 0}
+.entry b{color:#f0b90b}
+.funding-rate{font-size:14px;color:#aaa;margin:6px 0}
+.funding-rate b{color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:15px}
+.coin-btn{width:30%;padding:10px 0;background:#222;color:#fff;border:1px solid #333;border-radius:10px;font-size:14px;font-weight:bold;cursor:pointer}
+.coin-btn:active{background:#f0b90b;color:#000}
+.all-btn{width:95%;padding:12px;background:#222;color:#f0b90b;border:1px solid #f0b90b;border-radius:10px;font-weight:bold;font-size:15px;cursor:pointer;margin-top:10px}
+.tab-btn{width:48%;padding:12px;background:#222;color:#fff;border:1px solid #333;border-radius:10px;font-weight:bold;cursor:pointer}
+.tab-btn.active{background:#f0b90b;color:#000}
+.tabs{display:flex;gap:8px;justify-content:center;margin:10px 0}
+canvas{width:100%;background:#000;border-radius:10px;margin-top:15px}
+</style>
+</head>
+<body>
+<div class="box">
+<h2>JWD_DARK-TRADER</h2>
+<div id="login">
+<input type="password" id="pass" placeholder="Password" autocomplete="current-password">
+<button id="loginButton">LOGIN</button>
+<div id="wrong" class="wrong">Wrong Password<br><br>Contact For Password:<br><br><a href="https://t.me/GA73D">@GA73D</a></div>
+</div>
+<div id="main" hidden>
+<div class="tabs">
+<button class="tab-btn active" id="tab4" data-mode="4">4H</button>
+<button class="tab-btn" id="tab8" data-mode="8">8H</button>
+</div>
+<input type="text" id="coin" placeholder="Enter Coin Example: GTC">
+<button id="calculateButton">CALCULATE</button>
+<div id="res" class="result" hidden></div>
+<canvas id="chart" width="440" height="280" hidden></canvas>
+<div class="btns" id="topBtns"></div>
+<button class="all-btn" id="allBtn">كل العملات - اضغط للعرض</button>
+<div class="btns" id="allBtns"></div>
+<div class="funding-box" id="fundingBox">Loading Funding Time...</div>
+</div>
+<div id="expired" hidden style="color:red;font-weight:bold;margin-top:20px">EXPIRED<br><br>Contact For Update:<br><br><a href="https://t.me/GA73D">@GA73D</a></div>
+</div>
+<script src="/app.js" defer></script>
+</body>
+</html>
